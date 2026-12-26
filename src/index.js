@@ -115,13 +115,9 @@ resolver.define('publishConfluence', async ({ payload = {}, context = {} }) => {
     (context.extension && context.extension.space && context.extension.space.key) ||
     null;
 
-  const workspace = payload.forceSample
-    ? getSampleWorkspace(projectKey || 'LAUNCH', spaceKey || 'PROD')
-    : await atlassianClient.fetchWorkspaceContext({
-        projectKey,
-        spaceKey,
-        useSampleFallback: true,
-      });
+  if (payload.forceSample) throw new Error('Sample data cannot be published.');
+  const workspace = await atlassianClient.fetchWorkspaceContext({ projectKey, spaceKey });
+  if (workspace.isSampleData) throw new Error('Sample data cannot be published.');
 
   const analysis = analyzeWorkspace(workspace, {
     audience: payload.audience || 'Executive QBR & Steering Committee',

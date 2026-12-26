@@ -8,15 +8,7 @@ async function callAtlassian(product, requestRoute, init = {}, preferUser = true
       ? c.requestConfluence(requestRoute, init)
       : c.requestJira(requestRoute, init);
 
-  try {
-    const res = await exec(preferUser ? api.asUser() : api.asApp());
-    if (res.status === 401 || res.status === 403) {
-      return await exec(preferUser ? api.asApp() : api.asUser());
-    }
-    return res;
-  } catch (_) {
-    return await exec(preferUser ? api.asApp() : api.asUser());
-  }
+  return exec(preferUser ? api.asUser() : api.asApp());
 }
 
 function normalizeIssue(raw) {
@@ -42,33 +34,25 @@ function normalizeIssue(raw) {
 }
 
 async function listJiraProjects() {
-  try {
     const res = await callAtlassian('jira', route`/rest/api/3/project/search?maxResults=20`);
-    if (!res.ok) return [];
+    if (!res.ok) throw new Error(`Atlassian read failed (${res.status})`);
     const data = await res.json();
     return (data.values || []).map((p) => ({
       id: p.id,
       key: p.key,
       name: p.name,
     }));
-  } catch (_) {
-    return [];
-  }
 }
 
 async function listConfluenceSpaces() {
-  try {
     const res = await callAtlassian('confluence', route`/wiki/api/v2/spaces?limit=20`);
-    if (!res.ok) return [];
+    if (!res.ok) throw new Error(`Atlassian read failed (${res.status})`);
     const data = await res.json();
     return (data.results || []).map((s) => ({
       id: s.id,
       key: s.key,
       name: s.name,
     }));
-  } catch (_) {
-    return [];
-  }
 }
 
 async function fetchJiraIssues(projectKey, epicKey = null, maxResults = 50) {
@@ -77,26 +61,22 @@ async function fetchJiraIssues(projectKey, epicKey = null, maxResults = 50) {
   if (epicKey) clauses.push(`(parent = "${String(epicKey).replace(/"/g, '')}" OR key = "${String(epicKey).replace(/"/g, '')}")`);
   const jql = `${clauses.length ? clauses.join(' AND ') : 'updated >= -180d'} ORDER BY updated DESC`;
 
-  try {
     const res = await callAtlassian(
       'jira',
       route`/rest/api/3/search/jql?jql=${jql}&maxResults=${maxResults}&fields=summary,status,priority,assignee,duedate,updated,labels,issuetype`
     );
-    if (!res.ok) return [];
+    if (!res.ok) throw new Error(`Atlassian read failed (${res.status})`);
     const data = await res.json();
     return (data.issues || []).map(normalizeIssue);
-  } catch (_) {
-    return [];
-  }
 }
 
 async function fetchConfluencePages(spaceKey = null, limit = 25) {
-  try {
     let spaceId = null;
     if (spaceKey) {
       const spaces = await listConfluenceSpaces();
       const found = spaces.find((s) => s.key.toLowerCase() === String(spaceKey).toLowerCase());
-      if (found) spaceId = found.id;
+      if (!found) throw new Error(`Confluence space not accessible: ${spaceKey}`);
+      spaceId = found.id;
     }
 
     const reqRoute = spaceId
@@ -104,7 +84,7 @@ async function fetchConfluencePages(spaceKey = null, limit = 25) {
       : route`/wiki/api/v2/pages?limit=${limit}&sort=-modified-date&body-format=storage`;
 
     const res = await callAtlassian('confluence', reqRoute);
-    if (!res.ok) return [];
+    if (!res.ok) throw new Error(`Atlassian read failed (${res.status})`);
     const data = await res.json();
     return (data.results || []).map((p) => {
       const rawBody = (p.body && p.body.storage && p.body.storage.value) || '';
@@ -119,9 +99,6 @@ async function fetchConfluencePages(spaceKey = null, limit = 25) {
         excerpt: plainExcerpt,
       };
     });
-  } catch (_) {
-    return [];
-  }
 }
 
 async function fetchWorkspaceContext({ projectKey = null, spaceKey = null, epicKey = null, useSampleFallback = false } = {}) {
@@ -161,8 +138,9 @@ async function fetchWorkspaceContext({ projectKey = null, spaceKey = null, epicK
 
 async function createConfluencePage({ spaceKey, title, storageHtml }) {
   const spaces = await listConfluenceSpaces();
-  const target =
-    (spaceKey && spaces.find((s) => s.key.toLowerCase() === String(spaceKey).toLowerCase())) || spaces[0];
+  const target = spaceKey
+    ? spaces.find((s) => s.key.toLowerCase() === String(spaceKey).toLowerCase())
+    : spaces[0];
   if (!target) {
     throw new Error('No accessible Confluence space found. Ensure Confluence is enabled and a space exists.');
   }
@@ -229,7 +207,7 @@ async function createJiraTask({ projectKey, summary, description, priority = 'Hi
   });
 
   // Fallback if priority field isn't on the project's create screen
-  if (!res.ok && body.fields.priority) {
+  if (res.status === 400 && body.fields.priority) {
     delete body.fields.priority;
     res = await callAtlassian('jira', route`/rest/api/3/issue`, {
       method: 'POST',
