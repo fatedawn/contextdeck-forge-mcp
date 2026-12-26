@@ -100,6 +100,7 @@ test('all 5 Rovo / MCP action handlers run cleanly end-to-end', async () => {
   const actions = createRovoActions({
     fetchWorkspaceContext: async ({ projectKey }) => ({
       ...getSampleWorkspace(projectKey || 'LAUNCH', 'PROD'),
+      isSampleData: false, // Model a successful live read for the write-path test.
       availableProjects: [{ key: projectKey || 'LAUNCH', name: 'Launch' }],
     }),
     createConfluencePage: async (arg) => {
@@ -155,4 +156,18 @@ test('src/index.js loads cleanly and exports studioResolver + all 5 Rovo/MCP act
   assert.equal(typeof entry.generateExecutiveBrief, 'function');
   assert.equal(typeof entry.publishConfluenceBrief, 'function');
   assert.equal(typeof entry.createMitigationTasks, 'function');
+});
+
+
+test('Rovo write actions reject sample workspaces before making changes', async () => {
+  let writes = 0;
+  const actions = createRovoActions({
+    fetchWorkspaceContext: async () => getSampleWorkspace('LAUNCH', 'PROD'),
+    createConfluencePage: async () => { writes++; },
+    createJiraTask: async () => { writes++; },
+    saveBriefSnapshot: async () => { writes++; },
+  });
+  await assert.rejects(actions.publishConfluenceBrief({ projectKey: 'LAUNCH' }), /Sample data/);
+  await assert.rejects(actions.createMitigationTasks({ projectKey: 'LAUNCH' }), /Sample data/);
+  assert.equal(writes, 0);
 });
