@@ -118,8 +118,9 @@ function createRovoActions(deps) {
     const workspace = await fetchWorkspaceContext({
       projectKey: payload.projectKey || null,
       spaceKey: payload.spaceKey || null,
-      useSampleFallback: true,
+      useSampleFallback: false,
     });
+    if (workspace.isSampleData) throw new Error('Sample data cannot be published.');
     const analysis = analyzeWorkspace(workspace, {
       audience: payload.audience || 'Executive QBR & Steering Committee',
       title: payload.title || null,
@@ -152,8 +153,9 @@ function createRovoActions(deps) {
     const maxTasks = Math.max(1, Math.min(5, Number(payload.maxTasks) || 3));
     const workspace = await fetchWorkspaceContext({
       projectKey: payload.projectKey || null,
-      useSampleFallback: true,
+      useSampleFallback: false,
     });
+    if (workspace.isSampleData) throw new Error('Sample data cannot be used to create tasks.');
     const analysis = analyzeWorkspace(workspace);
     const targetProject = payload.projectKey || (workspace.availableProjects && workspace.availableProjects[0]?.key) || workspace.projectKey;
 
